@@ -163,6 +163,29 @@ test('認可: 期限切れの拒否判定には429時にフォールバックし
   }
 });
 
+test('認可: 期限切れから5分を超えた許可判定には429時にフォールバックしない', async () => {
+  await seed('9110');
+  expect((await access('guild=9110')).allowed).toBe(true);
+  await request('/__test/clock?offset=600001'); // 判定から10分超 = 期限切れから5分超
+  try {
+    expect((await access('guild=9110&token=status-429')).reason).toBe('rate_limited');
+  } finally {
+    await request('/__test/clock?offset=0');
+  }
+});
+
+test('認可: 閲覧ロールが変わった後は429時に古い許可判定へフォールバックしない', async () => {
+  await seed('9111');
+  expect((await access('guild=9111')).allowed).toBe(true);
+  await seed('9111', 'changed-role');
+  await request('/__test/clock?offset=300001');
+  try {
+    expect((await access('guild=9111&token=status-429')).reason).toBe('rate_limited');
+  } finally {
+    await request('/__test/clock?offset=0');
+  }
+});
+
 test('config と匿名/不明ルートのHTTP契約', async () => {
   expect((await request('/config', { method: 'POST', body: '{}' })).status).toBe(401);
   expect((await request('/config', { method: 'POST', headers: auth, body: '{}' })).status).toBe(400);
