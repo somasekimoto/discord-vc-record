@@ -152,6 +152,17 @@ test('認可: 期限切れキャッシュ中の429は直前の判定にフォー
   expect(noFallback.reason).toBe('rate_limited'); // 直前の判定が無ければ従来通り
 });
 
+test('認可: 期限切れの拒否判定には429時にフォールバックしない', async () => {
+  await seed('9109');
+  expect((await access('guild=9109&token=status-401')).reason).toBe('token_expired');
+  await request('/__test/clock?offset=300001');
+  try {
+    expect((await access('guild=9109&token=status-429')).reason).toBe('rate_limited');
+  } finally {
+    await request('/__test/clock?offset=0');
+  }
+});
+
 test('config と匿名/不明ルートのHTTP契約', async () => {
   expect((await request('/config', { method: 'POST', body: '{}' })).status).toBe(401);
   expect((await request('/config', { method: 'POST', headers: auth, body: '{}' })).status).toBe(400);
