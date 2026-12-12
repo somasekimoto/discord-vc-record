@@ -68,6 +68,6 @@ Discordへのfetchだけをstubにし、予期しない外部リクエストは�
 - Discord responseには `discord-api-types/v10` の公式型をtype-onlyで使う。上流JSONのruntime schema検証は追加していない。
 - D1のSELECT genericも保存データのruntime validationではない。投影・nullable列は `types.ts` で分ける。
 
-認可キャッシュは既存通りuserId:guildId単位で5分。許可/拒否をキャッシュし、429はキャッシュしない。キャッシュ中にtoken/role設定が変わっても古い判定を使う。拒否ページはHTTP 200、OAuth stateは従来通り戻り先でありCSRF対策ではない。これらの仕様変更は別件とする。
+認可キャッシュは既存通りuserId:guildId単位で5分。許可/拒否をキャッシュし、429はキャッシュしない。429のときは、期限切れから5分以内(判定から最大10分)で閲覧ロールが判定時と同じ許可判定だけを返し、それ以外(拒否判定・古すぎる判定・ロール変更後・判定なし)は `rate_limited` を返す。キャッシュ中にtoken/role設定が変わっても古い判定を使う。拒否ページはHTTP 200、OAuth stateは従来通り戻り先でありCSRF対策ではない。これらの仕様変更は別件とする。
 
 既存の実 `wrangler.toml` は自動更新しない。承認後にmainだけ `src/index.ts` へ手動更新し、実binding/vars/secretは保持する。
