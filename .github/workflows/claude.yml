@@ -15,6 +15,8 @@ jobs:
     # 投稿者が OWNER / MEMBER / COLLABORATOR のときだけ起動する(#43)。public repo なので、誰でも issue・コメントで
     # @claude を書ける。action 側も書き込み権限の無い actor を弾くが、そこまでにランナー起動と ANTHROPIC_API_KEY の
     # 受け渡しが済んでしまうため、ここで止める。
+    # この条件が「書き込み権限のある人」と一致するのは、個人アカウントの repo だから(collaborator は必ず書き込み
+    # 権限を持ち、MEMBER は現れない)。organization へ移すと読み取り専用の MEMBER / COLLABORATOR も通るので見直す。
     if: |
       (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude') && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
       (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude') && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
