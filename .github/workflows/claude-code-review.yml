@@ -12,11 +12,11 @@ on:
 
 jobs:
   claude-review:
-    # Optional: Filter by PR author
-    # if: |
-    #   github.event.pull_request.user.login == 'external-contributor' ||
-    #   github.event.pull_request.user.login == 'new-developer' ||
-    #   github.event.pull_request.author_association == 'FIRST_TIME_CONTRIBUTOR'
+    # この run を起動した人(push・PR 作成・reopen をした人)が repo の持ち主のときだけ動かす(#43)。
+    # PR の作者では判定しない: maintainer-agent の PR(作者は bot)に持ち主が push したときのレビューは残したい。
+    # 外部の人・bot(dependabot、maintainer-agent)が起動した run は、起動しても失敗するだけなので動かさない
+    # (fork の PR には secret が渡らず、bot の起動は action が拒否する)。
+    if: github.triggering_actor == github.repository_owner
 
     runs-on: ubuntu-latest
     permissions:
