@@ -127,10 +127,12 @@ pnpm run start         # Bot起動
 - 掃除の失敗は録音・文字起こしを巻き込まない（ログに残して続行する）
 - 録音開始時に空き容量を確認し、1.5GB を切っていたら警告を出す。**開始はブロックしない**（会議を録れない方が損失が大きいため、判断はユーザーに委ねる）
 
-満杯になってしまった場合の応急処置（アップロード済みなら PCM は消してよい）:
+満杯になってしまった場合の応急処置。`transcript.json` があるセッション（文字起こし済み。wav が作られているので PCM は不要）の PCM だけを消す。`transcript.json` が無いセッション（録音中・文字起こし中・中断・文字起こし失敗）の PCM は `recover.ts` での復旧に要るので消さない:
 
 ```bash
-flyctl ssh console -C "sh -c 'rm -f /data/recordings/*/*.pcm && df -h /data'"
+flyctl ssh console --app <your-app>
+# VM 内で:
+for d in /data/recordings/*/; do [ -f "${d}transcript.json" ] && rm -f "$d"*.pcm; done; df -h /data
 ```
 
 ## 再起動で中断された録音の復旧
@@ -148,7 +150,7 @@ flyctl ssh console -C "node src/recover.ts <sessionId>" --app <your-app>
 - `session.json` があれば、通常の停止と同じ時系列の議事録になる。無い場合（この仕組みより前の録音、停止処理まで届かなかった OOM・`SIGKILL`）は話者別の一括文字起こし（時刻情報なし）になり、開始・終了時刻はファイル時刻からの近似になる
 - アップロードに失敗した場合は `transcript.json` が残るので、以後は `reupload.ts` でやり直す
 - 中断セッションも `RECORDINGS_RETENTION_DAYS` を過ぎると削除される。期限内に復旧すること
-- ディスク満杯時の応急処置（上の `rm -f /data/recordings/*/*.pcm`）は中断セッションの PCM も消し、復旧できなくなる。録音中・文字起こし中のセッションの PCM も消える。実行前に、起動時ログの「未処理の録音セッション」が無いことと、`/tmp/recorder-busy.json` の `sessions`・`pipelines` がどちらも 0 であることを確かめる
+- 再起動を伴わない失敗（停止処理の失敗、「文字起こしに失敗しました」と通知された pipeline の失敗）も同じ状態で残り、`recover.ts` で復旧できる。起動時ログに出るのは次回の起動時
 
 ## web のセットアップ（Cloudflare）
 
