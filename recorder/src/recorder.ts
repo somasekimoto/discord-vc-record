@@ -10,9 +10,10 @@
 import type { Client, VoiceState } from 'discord.js';
 import type { VoiceConnection, VoiceReceiver } from '@discordjs/voice';
 import type { Readable } from 'node:stream';
-import type { Participant, Utterance, SessionSnapshot } from './types.ts';
+import type { Participant, Utterance, SessionSnapshot, Track } from './types.ts';
 import type { StartOptions } from './ports.ts';
 import { errorMessage } from './types.ts';
+import { writeSessionRecord } from './session-record.ts';
 import { createWriteStream, statSync } from 'node:fs';
 import { mkdir, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -421,6 +422,17 @@ export class NoActiveSessionError extends Error {
 }
 
 /**
+ * 復旧用の session.json を書く。失敗しても停止や文字起こしは止めない(ログだけ残す)。
+ */
+async function saveSessionRecord(summary: SessionSnapshot, tracks: Track[]) {
+  try {
+    await writeSessionRecord(summary, tracks);
+  } catch (err) {
+    console.error(`[recorder] session record write failed (${summary.id}): ${errorMessage(err)}`);
+  }
+}
+
+/**
  * ギルド×チャンネル単位でセッションを管理するレジストリ。
  * MVP では「1 ギルドにつき同時 1 セッション」を基本とする。
  */
@@ -474,11 +486,20 @@ export class SessionManager {
     // await 前に登録を外す。停止経路(自動停止/ボタン/コマンド)が競合したとき、
     // 後着を「進行中の録音なし」で確実に弾き、pipeline の二重実行を防ぐ。
     // トレードオフ: session.stop() が途中で失敗した場合も登録解除済みのため
-    // /rec stop でのリトライはできない(PCM はディスクに残るので手動復旧は可能)。
+    // /rec stop でのリトライはできない(PCM と session.json がディスクに残るので recover.ts で復旧できる)。
     this.byGuild.delete(guildId);
     this.onChange();
-    const summary = await session.stop();
-    const tracks = await session.listTracks();
+    let summary, tracks;
+    try {
+      summary = await session.stop();
+      tracks = await session.listTracks();
+    } catch (err) {
+      // 停止に失敗しても、そこまでの発話区間は recover.ts で使えるよう残す
+      await saveSessionRecord(session._summary(), await session.listTracks().catch(() => []));
+      throw err;
+    }
+    // 文字起こし前に落ちても(シャットダウン・pipeline 中の OOM)recover.ts でやり直せるようにする
+    await saveSessionRecord(summary, tracks);
     return { summary, tracks, session };
   }
 

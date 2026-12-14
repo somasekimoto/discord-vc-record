@@ -133,6 +133,22 @@ pnpm run start         # Bot起動
 flyctl ssh console -C "sh -c 'rm -f /data/recordings/*/*.pcm && df -h /data'"
 ```
 
+## 再起動で中断された録音の復旧
+
+録音中・文字起こし中に recorder が再起動すると（再デプロイ、`SIGTERM`、OOM など）、そのセッションは文字起こしもアップロードもされないまま PCM だけが残る。シャットダウン時に文字起こしを走らせないのは、Fly の停止猶予（既定 5 秒、最大 300 秒）に長尺録音の wav 化 + STT が収まらないため。
+
+- 録音の停止時（`/rec stop`・自動停止・シャットダウン）に、発話区間・参加者・開始/終了時刻をセッションディレクトリの `session.json` に書く。発話区間はメモリ上にしか無く、これが無いと時系列の議事録を作り直せない
+- 起動時に「PCM があり `transcript.json` が無い」セッションを探し、`未処理の録音セッションが N 件あります` という警告とセッション ID の一覧をログに出す。`transcript.json` があるもの（アップロードだけ失敗したもの）は `reupload.ts` の対象なので出さない
+- 自動では復旧しない。STT は課金されるうえ、新しい録音の文字起こしとメモリ（2GB）を取り合うため。ログを見て手動で実行する:
+
+```bash
+flyctl ssh console -C "node src/recover.ts <sessionId>" --app <your-app>
+```
+
+- `session.json` があれば、通常の停止と同じ時系列の議事録になる。無い場合（この仕組みより前の録音、停止処理まで届かなかった OOM・`SIGKILL`）は話者別の一括文字起こし（時刻情報なし）になり、開始・終了時刻はファイル時刻からの近似になる
+- アップロードに失敗した場合は `transcript.json` が残るので、以後は `reupload.ts` でやり直す
+- 中断セッションも `RECORDINGS_RETENTION_DAYS` を過ぎると削除される。期限内に復旧すること
+
 ## web のセットアップ（Cloudflare）
 
 web の開発・テストは **Node >=22.18.0**。Worker は Wrangler がバンドルし、`.mts` テストは Node 標準の型ストリッピングで実行する（`tsc` は検査のみ）。
