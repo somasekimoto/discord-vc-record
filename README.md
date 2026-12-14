@@ -148,7 +148,7 @@ flyctl ssh console -C "node src/recover.ts <sessionId>" --app <your-app>
 - `session.json` があれば、通常の停止と同じ時系列の議事録になる。無い場合（この仕組みより前の録音、停止処理まで届かなかった OOM・`SIGKILL`）は話者別の一括文字起こし（時刻情報なし）になり、開始・終了時刻はファイル時刻からの近似になる
 - アップロードに失敗した場合は `transcript.json` が残るので、以後は `reupload.ts` でやり直す
 - 中断セッションも `RECORDINGS_RETENTION_DAYS` を過ぎると削除される。期限内に復旧すること
-- ディスク満杯時の応急処置（上の `rm -f /data/recordings/*/*.pcm`）は中断セッションの PCM も消し、復旧できなくなる。実行前に起動時ログの「未処理の録音セッション」が無いことを確かめる
+- ディスク満杯時の応急処置（上の `rm -f /data/recordings/*/*.pcm`）は中断セッションの PCM も消し、復旧できなくなる。録音中・文字起こし中のセッションの PCM も消える。実行前に、起動時ログの「未処理の録音セッション」が無いことと、`/tmp/recorder-busy.json` の `sessions`・`pipelines` がどちらも 0 であることを確かめる
 
 ## web のセットアップ（Cloudflare）
 
