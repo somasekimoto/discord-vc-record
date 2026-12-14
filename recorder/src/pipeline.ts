@@ -19,7 +19,7 @@
  */
 import type { SessionSnapshot, Track, Utterance, TranscriptUtterance, UploadResult } from './types.ts';
 import { errorMessage } from './types.ts';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PCM_FORMAT } from './recorder.ts';
@@ -291,7 +291,10 @@ export async function process(summary: SessionSnapshot, tracks: Track[]) {
   const mdPath = join(dir, 'transcript.md');
   const jsonPath = join(dir, 'transcript.json');
   await writeFile(mdPath, markdown, 'utf8');
-  await writeFile(jsonPath, JSON.stringify(minutes, null, 2), 'utf8');
+  // transcript.json の有無が「文字起こし済み」の目印になる(interrupted.ts・reupload.ts)。
+  // 書き込み途中で落ちて壊れた JSON が目印として残らないよう、一時ファイル + rename で書く。
+  await writeFile(`${jsonPath}.tmp`, JSON.stringify(minutes, null, 2), 'utf8');
+  await rename(`${jsonPath}.tmp`, jsonPath);
 
   // 5. web(R2/D1)へアップロード。未設定ならスキップ(ローカル保存のみ)。
   const files = { wavPaths, mdPath, jsonPath, mixedPath: mixed?.path ?? null };

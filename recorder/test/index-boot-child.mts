@@ -36,6 +36,14 @@ mock.module('discord.js', {
 });
 mock.module('dotenv/config', { namedExports: {} });
 globalThis.fetch = async () => { throw new Error('network forbidden in boot test'); };
+// 起動時の未処理セッション検知は clientReady 後に非同期で出る。SIGTERM で打ち切る前に出力を待つ。
+const interruptedReported = new Promise<void>((resolve) => {
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warn(...args);
+    if (String(args[0]).includes('未処理の録音セッション')) resolve();
+  };
+});
 await import('../src/index.ts');
 // login はモジュール評価中に同期的に呼ばれる。listener 登録が login より前であることも確かめる。
 assert.deepEqual(loginCall, { token: 'local-fake-token', voiceStateUpdate: 1, interactionCreate: 1 });
@@ -62,5 +70,6 @@ for (const handler of client!.listeners('interactionCreate')) await handler({
 });
 assert.match(replies[2].content!, /録音は行われていません/);
 client!.emit('voiceStateUpdate', { guild: { id: 'guild' }, channelId: null }, { guild: { id: 'guild' }, channelId: null });
+await interruptedReported;
 console.log('index-boot-verified');
 process.emit('SIGTERM', 'SIGTERM');

@@ -127,11 +127,30 @@ pnpm run start         # Bot起動
 - 掃除の失敗は録音・文字起こしを巻き込まない（ログに残して続行する）
 - 録音開始時に空き容量を確認し、1.5GB を切っていたら警告を出す。**開始はブロックしない**（会議を録れない方が損失が大きいため、判断はユーザーに委ねる）
 
-満杯になってしまった場合の応急処置（アップロード済みなら PCM は消してよい）:
+満杯になってしまった場合の応急処置。`transcript.json` があるセッション（文字起こし済み）のうち、同名の wav が PCM より大きい（ヘッダ分だけ大きい完全な wav ができている）PCM だけを消す。wav 化に失敗した話者や、満杯で途中までしか書けなかった wav の PCM は作り直し用に残す。`transcript.json` が無いセッション（録音中・文字起こし中・中断・文字起こし失敗）の PCM は `recover.ts` での復旧に要るので消さない:
 
 ```bash
-flyctl ssh console -C "sh -c 'rm -f /data/recordings/*/*.pcm && df -h /data'"
+flyctl ssh console --app <your-app>
+# VM 内で:
+for d in /data/recordings/*/; do [ -f "${d}transcript.json" ] || continue; for p in "$d"*.pcm; do w="${p%.pcm}.wav"; [ -f "$w" ] && [ "$(wc -c < "$w")" -gt "$(wc -c < "$p")" ] && rm -f "$p"; done; done; df -h /data
 ```
+
+## 再起動で中断された録音の復旧
+
+録音中・文字起こし中に recorder が再起動すると（再デプロイ、`SIGTERM`、OOM など）、そのセッションは文字起こしもアップロードもされないまま残る。停止処理まで走った場合（`SIGTERM`・`SIGINT` や文字起こし中の OOM）は PCM と `session.json`、停止処理が走らなかった場合（録音中の OOM・`SIGKILL`）は PCM だけが残る。シャットダウン時に文字起こしを走らせないのは、Fly の停止猶予（既定 5 秒、最大 300 秒）に長尺録音の wav 化 + STT が収まらないため。
+
+- 録音の停止時（`/rec stop`・自動停止・シャットダウン）に、発話区間・参加者・開始/終了時刻をセッションディレクトリの `session.json` に書く。発話区間はメモリ上にしか無く、これが無いと時系列の議事録を作り直せない
+- 起動時に「PCM があり `transcript.json` が無い」セッションを探し、`未処理の録音セッションが N 件あります` という警告とセッション ID の一覧をログに出す。`transcript.json` があるもの（アップロードだけ失敗したもの）は `reupload.ts` の対象なので出さない
+- 自動では復旧しない。STT は課金されるうえ、新しい録音の文字起こしとメモリ（2GB）を取り合うため。ログを見て手動で実行する:
+
+```bash
+flyctl ssh console -C "node src/recover.ts <sessionId>" --app <your-app>
+```
+
+- `session.json` があれば、通常の停止と同じ時系列の議事録になる。無い場合（この仕組みより前の録音、停止処理まで届かなかった OOM・`SIGKILL`）は話者別の一括文字起こし（時刻情報なし）になり、開始・終了時刻はファイル時刻からの近似になる
+- アップロードに失敗した場合は `transcript.json` が残るので、以後は `reupload.ts` でやり直す
+- 中断セッションも `RECORDINGS_RETENTION_DAYS` を過ぎると削除される。期限内に復旧すること
+- 再起動を伴わない失敗（停止処理の失敗、「文字起こしに失敗しました」と通知された pipeline の失敗）も同じ状態で残り、`recover.ts` で復旧できる。起動時ログに出るのは次回の起動時
 
 ## web のセットアップ（Cloudflare）
 

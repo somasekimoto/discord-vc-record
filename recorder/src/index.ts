@@ -23,6 +23,7 @@ import {
 } from './join-prompt.ts';
 import { AutoStopController, parseEmptyDelayMs } from './auto-stop.ts';
 import { purgeOldSessions, parseRetentionMs, checkDiskSpace } from './cleanup.ts';
+import { findInterruptedSessions } from './interrupted.ts';
 import { BusyTracker, DEFAULT_BUSY_FILE } from './busy.ts';
 import type { PipelineReservation } from './busy.ts';
 
@@ -92,10 +93,29 @@ function purgeRecordings() {
 
 client.once('clientReady', () => {
   console.log(`[bot] logged in as ${client.user!.tag}`);
-  purgeRecordings();
+  // 掃除の後に数える(保持期間切れで消えるものは数えない)。起動直後で文字起こし中の
+  // セッションは無いので、PCM だけ残ったものは前回の再起動で中断されたもの。
+  purgeRecordings().then(reportInterruptedSessions).catch((err) => {
+    console.error('[bot] interrupted session check error:', err);
+  });
   // unref: 掃除待ちでプロセスの終了を妨げない
   setInterval(purgeRecordings, PURGE_INTERVAL_MS).unref();
 });
+
+/** 文字起こしされないまま残ったセッションを、運用者が気づけるようログに出す。 */
+async function reportInterruptedSessions() {
+  const active = [...sessions.byGuild.values()].map((s) => s.id);
+  const found = await findInterruptedSessions(RECORDINGS_DIR, { exclude: active });
+  if (found.length === 0) return;
+  const retention = retentionMs > 0 ? `保持期間(${retentionMs / 86400_000}日)を過ぎると削除されます。` : '';
+  console.warn(
+    `[bot] 未処理の録音セッションが ${found.length} 件あります(文字起こし前に停止)。` +
+      `node src/recover.ts <sessionId> で文字起こし・アップロードできます。${retention}`,
+  );
+  for (const s of found) {
+    console.warn(`[bot]   ${s.id}${s.hasRecord ? '' : ' (session.json なし: 時刻情報なしで復旧)'}`);
+  }
+}
 
 // VC への参加/退出を録音中セッションへ流す(participants の根拠)
 client.on('voiceStateUpdate', (oldState, newState) => {
@@ -243,8 +263,7 @@ async function startSession({ guildId, channelId, startedByUserId, notifyChannel
 /**
  * 録音停止を行う。進行中の録音がなければ null(停止経路の競合で後着になった場合を含む)。
  * session.stop 自体の失敗はそのまま投げ、呼び出し元でユーザーへ表面化させる。
- * 失敗時も PCM はディスクに残るが、wav/transcript 生成前のため reupload.ts では
- * 復旧できない(手動対応)。
+ * 失敗時も PCM と session.json はディスクに残り、recover.ts で文字起こしからやり直せる。
  */
 async function stopSessionSafe(guildId: string) {
   if (!sessions.get(guildId)) return null;
@@ -354,13 +373,16 @@ async function handleSetup(interaction: ChatInputCommandInteraction) {
   console.log(`[bot] setup: guild=${interaction.guildId} requiredRole=${role.id} (${role.name})`);
 }
 
-// グレースフルシャットダウン: 録音中なら停止して書き込みを確定
+// グレースフルシャットダウン: 録音中なら停止して書き込みを確定する。
+// 文字起こしは kill 猶予(Fly の既定 5 秒)に収まらないのでここでは走らせない。
+// sessions.stop() が書く session.json をもとに、再起動後に recover.ts で文字起こしする
+// (起動時ログに未処理セッションとして出る)。
 async function shutdown() {
   console.log('\n[bot] shutting down...');
   for (const guildId of [...sessions.byGuild.keys()]) {
     try {
-      await sessions.stop(guildId);
-      console.log(`[bot] stopped session for guild ${guildId}`);
+      const { summary } = await sessions.stop(guildId);
+      console.log(`[bot] stopped session ${summary.id} for guild ${guildId} (未文字起こし: 再起動後に recover.ts で復旧)`);
     } catch (err) {
       console.error(`[bot] error stopping ${guildId}:`, errorMessage(err));
     }
