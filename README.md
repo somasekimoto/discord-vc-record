@@ -127,12 +127,12 @@ pnpm run start         # Bot起動
 - 掃除の失敗は録音・文字起こしを巻き込まない（ログに残して続行する）
 - 録音開始時に空き容量を確認し、1.5GB を切っていたら警告を出す。**開始はブロックしない**（会議を録れない方が損失が大きいため、判断はユーザーに委ねる）
 
-満杯になってしまった場合の応急処置。`transcript.json` があるセッション（文字起こし済み。wav が作られているので PCM は不要）の PCM だけを消す。`transcript.json` が無いセッション（録音中・文字起こし中・中断・文字起こし失敗）の PCM は `recover.ts` での復旧に要るので消さない:
+満杯になってしまった場合の応急処置。`transcript.json` があるセッション（文字起こし済み）のうち、同名の wav ができている PCM だけを消す（wav 化に失敗した話者の PCM は作り直し用に残す）。`transcript.json` が無いセッション（録音中・文字起こし中・中断・文字起こし失敗）の PCM は `recover.ts` での復旧に要るので消さない:
 
 ```bash
 flyctl ssh console --app <your-app>
 # VM 内で:
-for d in /data/recordings/*/; do [ -f "${d}transcript.json" ] && rm -f "$d"*.pcm; done; df -h /data
+for d in /data/recordings/*/; do [ -f "${d}transcript.json" ] || continue; for p in "$d"*.pcm; do [ -f "${p%.pcm}.wav" ] && rm -f "$p"; done; done; df -h /data
 ```
 
 ## 再起動で中断された録音の復旧
