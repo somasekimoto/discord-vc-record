@@ -67,20 +67,24 @@ export async function readSessionRecord(dir: string): Promise<SessionRecord | nu
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null;
 }
-const isNullableNumber = (v: unknown) => v === null || typeof v === 'number';
+// 1e400 等は JSON.parse で Infinity になる。時刻・バイト位置としては使えないので弾く
+const isFiniteNumber = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+const isNullableNumber = (v: unknown) => v === null || isFiniteNumber(v);
+const isOptionalNullableString = (v: unknown) => v === undefined || v === null || typeof v === 'string';
 
 function isUtterance(v: unknown): v is Utterance {
-  return isObject(v) && ['startedAt', 'endedAt', 'byteStart', 'byteEnd'].every((k) => typeof v[k] === 'number');
+  return isObject(v) && ['startedAt', 'endedAt', 'byteStart', 'byteEnd'].every((k) => isFiniteNumber(v[k]));
 }
 function isParticipant(v: unknown): v is Participant {
   return isObject(v) && typeof v.userId === 'string' && typeof v.displayName === 'string'
-    && typeof v.joinedAt === 'number' && isNullableNumber(v.leftAt);
+    && isFiniteNumber(v.joinedAt) && isNullableNumber(v.leftAt);
 }
 
 function isSessionRecord(v: unknown): v is SessionRecord {
   if (!isObject(v) || v.version !== 1 || !isObject(v.summary) || !Array.isArray(v.tracks)) return false;
   const s = v.summary;
   if (typeof s.id !== 'string' || typeof s.guildId !== 'string' || typeof s.channelId !== 'string') return false;
+  if (!isOptionalNullableString(s.channelName) || !(s.startedByUserId === undefined || typeof s.startedByUserId === 'string')) return false;
   if (!isNullableNumber(s.startedAt) || !isNullableNumber(s.endedAt)) return false;
   if (!Array.isArray(s.participants) || !s.participants.every(isParticipant)) return false;
   return v.tracks.every((t) => isObject(t) && typeof t.userId === 'string' && typeof t.displayName === 'string'

@@ -15,6 +15,9 @@
  *   node src/recover.ts <sessionId>
  *   (RECORDINGS_DIR 配下の <sessionId>/ を対象。既定 ./recordings)
  */
+// ローカル実行で .env の OPENAI_API_KEY 等を読む。読めないと全区間が STT 失敗のまま
+// transcript.json が書かれ、以後は処理済み扱いになって再実行できないため、他の import より先に置く。
+import 'dotenv/config';
 import { process as runPipeline } from './pipeline.ts';
 import { loadInterruptedSession } from './interrupted.ts';
 

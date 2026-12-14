@@ -7,7 +7,7 @@
  * ffmpeg が必要(切り出しは実行される)。
  */
 import { assert, expect, test } from 'vitest';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { makeSession, BYTES_PER_SEC } from './helpers.mts';
 
 process.env.STT_PROVIDER = 'local';
@@ -71,6 +71,9 @@ test('STT が失敗しても時系列の議事録が生成される', async () =
 
     // WEB_BASE_URL 未設定なので upload はスキップ
     expect(upload.uploaded).toBe(false);
+    // transcript.json(文字起こし済みの目印)は一時ファイル経由で書き、一時ファイルは残さない
+    expect(JSON.parse(await readFile(files.jsonPath, 'utf8')).sessionId).toBe(summary.id);
+    await expect(stat(`${files.jsonPath}.tmp`)).rejects.toThrow();
   } finally {
     await cleanup();
   }

@@ -22,7 +22,7 @@ pnpm exec vitest run test/pipeline-unit.test.mts   # 単一テストファイル
 pnpm run register                         # スラッシュコマンドを Discord へ登録
 pnpm run start                            # Bot 起動（.env 必要）
 node src/reupload.ts <sessionId>          # アップロードだけ失敗したセッションの復旧
-node src/recover.ts <sessionId>           # 再起動で文字起こし前に中断されたセッションの復旧（session.json から）
+node src/recover.ts <sessionId>           # 再起動で文字起こし前に中断されたセッションの復旧（session.json があれば時系列、無ければ話者別・時刻なし）
 ```
 
 ### web（`cd web`）

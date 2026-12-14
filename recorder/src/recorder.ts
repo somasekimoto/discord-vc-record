@@ -424,7 +424,7 @@ export class NoActiveSessionError extends Error {
 /**
  * 復旧用の session.json を書く。失敗しても停止や文字起こしは止めない(ログだけ残す)。
  */
-async function saveSessionRecord(summary: SessionSnapshot, tracks: Track[]) {
+async function saveSessionRecord(summary: SessionSnapshot, tracks: Pick<Track, 'userId' | 'displayName' | 'utterances'>[]) {
   try {
     await writeSessionRecord(summary, tracks);
   } catch (err) {
@@ -494,8 +494,14 @@ export class SessionManager {
       summary = await session.stop();
       tracks = await session.listTracks();
     } catch (err) {
-      // 停止に失敗しても、そこまでの発話区間は recover.ts で使えるよう残す
-      await saveSessionRecord(session._summary(), await session.listTracks().catch(() => []));
+      // 停止に失敗しても、そこまでの発話区間は recover.ts で使えるよう残す。
+      // 区間はメモリ上の trackStates が正本なので、ファイル一覧(listTracks)の成否に依存させない。
+      const recorded = [...session.trackStates].map(([userId, st]) => ({
+        userId,
+        displayName: session.participants.get(userId)?.displayName ?? userId,
+        utterances: st.utterances,
+      }));
+      await saveSessionRecord(session._summary(), recorded);
       throw err;
     }
     // 文字起こし前に落ちても(シャットダウン・pipeline 中の OOM)recover.ts でやり直せるようにする

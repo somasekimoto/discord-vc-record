@@ -22,6 +22,8 @@ const T0 = Date.UTC(2026, 11, 1, 1, 0, 0);
 
 function runRecover(base: string, sessionId: string) {
   return promisify(execFile)(process.execPath, [RECOVER, sessionId], {
+    // dotenv は cwd の .env を読む。開発者の実 .env(OpenAI キー・アップロード先)を拾わないよう一時ディレクトリで動かす
+    cwd: base,
     timeout: 50_000,
     env: { PATH: process.env.PATH, RECORDINGS_DIR: base, STT_PROVIDER: 'local' },
   }).then(

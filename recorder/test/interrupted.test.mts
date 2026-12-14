@@ -83,6 +83,8 @@ test('SessionManager.stop: 停止自体が失敗しても session.json を残し
   const base = await makeBase();
   const session = await makeRecordedSession(base);
   session.stop = async () => { throw new Error('connection destroy failed'); };
+  // ファイル一覧も取れない状況でも、メモリ上の発話区間は残す
+  session.listTracks = async () => { throw new Error('stat failed'); };
   const mgr = new SessionManager({ client: new Client({ intents: [] }), baseDir: base });
   mgr.byGuild.set('111111111111111111', session);
 
@@ -90,7 +92,9 @@ test('SessionManager.stop: 停止自体が失敗しても session.json を残し
 
   const record = await readSessionRecord(session.dir);
   assert(record);
-  expect(record.tracks.find((t) => t.userId === 'u2')?.utterances.length).toBe(1);
+  expect(record.tracks.find((t) => t.userId === 'u2')).toStrictEqual({
+    userId: 'u2', displayName: 'Bob', utterances: [{ startedAt: T0 + 3000, endedAt: T0 + 4000, byteStart: 0, byteEnd: BYTES_PER_SEC }],
+  });
 });
 
 test('SessionManager.stop: session.json を書けなくても停止は成功する', async () => {
@@ -145,11 +149,14 @@ test('loadInterruptedSession: session.json があれば発話区間つきで戻�
   const moved = `${base}-moved`;
   await rename(base, moved);
   onTestFinished(() => rm(moved, { recursive: true, force: true }));
+  // ミックス途中で落ちたときに残る一時ファイルは話者として扱わない
+  await writeFile(join(moved, SESSION_ID, 'mixed.m4a.tmp.pcm'), Buffer.alloc(BYTES_PER_SEC));
 
   const { summary, tracks, hasRecord } = await loadInterruptedSession(moved, SESSION_ID);
 
   expect(hasRecord).toBe(true);
   expect(summary).toStrictEqual({ ...stopped.summary, dir: join(moved, SESSION_ID) });
+  expect(tracks.map((t) => t.userId).sort()).toStrictEqual(['u1', 'u2']);
   const byUser = Object.fromEntries(tracks.map((t) => [t.userId, t]));
   expect(byUser.u1).toStrictEqual({
     userId: 'u1', displayName: 'Alice', pcmPath: join(moved, SESSION_ID, 'u1.pcm'), bytes: BYTES_PER_SEC * 2, durationSec: 2,
@@ -189,4 +196,14 @@ test('loadInterruptedSession: 対象外・壊れた記録は文字起こし(課�
   const other = { version: 1, summary: { id: 'other', guildId: 'g', channelId: 'c', startedAt: 1, endedAt: 2, participants: [] }, tracks: [] };
   await makeDir(base, 'mismatch', { 'u1.pcm': 'xx', [SESSION_RECORD_FILE]: JSON.stringify(other) });
   await expect(loadInterruptedSession(base, 'mismatch')).rejects.toThrow(/一致しません/);
+
+  // JSON.parse で Infinity になる数値は時刻・バイト位置として使えない
+  const infinite = '{"version":1,"summary":{"id":"infinite","guildId":"g","channelId":"c","startedAt":1,"endedAt":2,"participants":[]},'
+    + '"tracks":[{"userId":"u1","displayName":"A","utterances":[{"startedAt":1,"endedAt":2,"byteStart":0,"byteEnd":1e400}]}]}';
+  await makeDir(base, 'infinite', { 'u1.pcm': 'xx', [SESSION_RECORD_FILE]: infinite });
+  await expect(loadInterruptedSession(base, 'infinite')).rejects.toThrow(/形式が不正/);
+
+  const badName = { ...other, summary: { ...other.summary, id: 'bad-name', channelName: 123 } };
+  await makeDir(base, 'bad-name', { 'u1.pcm': 'xx', [SESSION_RECORD_FILE]: JSON.stringify(badName) });
+  await expect(loadInterruptedSession(base, 'bad-name')).rejects.toThrow(/形式が不正/);
 });

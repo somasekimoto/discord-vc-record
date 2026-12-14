@@ -27,11 +27,12 @@ export interface InterruptedSession {
   hasRecord: boolean;
 }
 
-/** ディレクトリ内の空でない PCM を userId と実サイズつきで返す。 */
+/** ディレクトリ内の話者 PCM(`<userId>.pcm`、空でないもの)を userId と実サイズつきで返す。 */
 async function listPcm(dir: string) {
   const pcms = [];
   for (const name of await readdir(dir)) {
-    if (!name.endsWith('.pcm')) continue;
+    // mix.ts の一時ファイル(mixed.m4a.tmp.pcm)はミックス途中で落ちると残る。話者として数えない
+    if (!name.endsWith('.pcm') || name.endsWith('.tmp.pcm')) continue;
     const full = join(dir, name);
     const st = await stat(full);
     if (st.size === 0) continue;
